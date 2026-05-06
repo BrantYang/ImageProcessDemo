@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>图像预处理沙盘演示工具 V2.0 高级实验版</title>
+<style>
+/* =========================================================
+   图像预处理沙盘演示工具 V2.0 高级实验版
+   - 单文件 HTML
+   - CONFIG 统一配置
+   - Canvas + File API + Blob Web Worker
+   - 自适应阈值 / 中值滤波 / Laplacian / Prewitt
+   - 形态学腐蚀/膨胀/开闭运算
+   - RGB/灰度直方图
+   - 像素放大镜
+   - 滑动对比器
+   ========================================================= */
+
+:root{
+  --bg0:#0a0e27;
+  --bg1:#1a1d35;
+  --panel:rgba(15,23,42,.88);
+  --panel2:rgba(2,6,23,.48);
+  --line:rgba(148,163,184,.18);
+  --line2:rgba(0,212,255,.42);
+  --text:#e5f4ff;
+  --sub:#94a3b8;
+  --muted:#64748b;
+  --p:#00d4ff;
+  --s:#0ea5e9;
+  --b:#3b82f6;
+  --ok:#22c55e;
+  --warn:#f59e0b;
+  --bad:#ef4444;
+  --r:14px;
+  --r2:10px;
+  --shadow:0 18px 50px rgba(0,0,0,.35);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:var(--font);color:var(--text);background:
+radial-gradient(circle at 12% 8%,rgba(0,212,255,.15),transparent 28%),
+radial-gradient(circle at 90% 8%,rgba(59,130,246,.18),transparent 26%),
+linear-gradient(135deg,var(--bg0),#11162f 50%,var(--bg1));overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:
+linear-gradient(rgba(0,212,255,.045) 1px,transparent 1px),
+linear-gradient(90deg,rgba(0,212,255,.045) 1px,transparent 1px);background-size:32px 32px;mask-image:linear-gradient(to bottom,#000,transparent 92%)}
+button,input,select{font-family:inherit}
+button{cursor:pointer;border:none}
+select,input[type=number]{width:100%;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(2,6,23,.68);color:var(--text);outline:none}
+input[type=range]{width:100%;accent-color:var(--p)}
+input[type=checkbox]{accent-color:var(--p)}
+.app{position:relative;z-index:1;width:min(1760px,calc(100% - 32px));margin:0 auto;padding:18px 0 28px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(135deg,rgba(15,23,42,.94),rgba(30,41,59,.66));box-shadow:var(--shadow);backdrop-filter:blur(14px)}
+.brand-title{display:flex;align-items:center;gap:14px;min-width:0}
+.mark{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;color:#001018;font-weight:900;background:linear-gradient(135deg,var(--p),var(--b));box-shadow:0 0 26px rgba(0,212,255,.32)}
+h1{font-size:24px;margin:0;line-height:1.2}
+.sub{font-size:13px;color:var(--sub);margin-top:5px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(15,23,42,.88);color:var(--text);font-size:13px;transition:.18s}
+.btn:hover{border-color:var(--line2);transform:translateY(-1px);box-shadow:0 8px 24px rgba(0,212,255,.12)}
+.btn.primary{background:linear-gradient(135deg,var(--p),var(--b));color:#001018;font-weight:800;border-color:rgba(0,212,255,.65)}
+.btn.ok{background:linear-gradient(135deg,var(--ok),var(--p));color:#02130a;font-weight:800}
+.btn.bad{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.36);color:#fecaca}
+.btn.sm{min-height:28px;padding:0 8px;font-size:12px;border-radius:8px}
+.file{display:none}
+.grid{display:grid;grid-template-columns:340px minmax(0,1fr)310px;gap:16px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px}
+.panel{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(14px);overflow:hidden}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 15px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(0,212,255,.08),transparent)}
+.ph h2{font-size:15px;margin:0}
+.kicker{font-size:11px;color:var(--p);letter-spacing:.08em;text-transform:uppercase}
+.pb{padding:15px}
+.hint{font-size:12px;color:var(--sub);line-height:1.65}
+.sec{font-size:13px;font-weight:800;margin:8px 0;display:flex;align-items:center;gap:8px}
+.sec:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--p);box-shadow:0 0 12px var(--p)}
+.drop{padding:18px 12px;border:1px dashed var(--line2);border-radius:var(--r2);text-align:center;background:rgba(0,212,255,.05)}
+.drop.drag{background:rgba(0,212,255,.14);border-color:var(--p)}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metric{padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);min-width:0}
+.metric .l{font-size:11px;color:var(--muted);margin-bottom:4px}
+.metric .v{font-size:13px;font-weight:800;word-break:break-all}
+.parambox{display:flex;flex-direction:column;gap:10px}
+.ctrl{padding:10px;border:1px solid var(--line);border-radius:var(--r2);background:rgba(2,6,23,.34)}
+.ctrl-row{display:grid;grid-template-columns:1fr 74px;gap:10px;align-items:center}
+.clabel{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--sub);margin-bottom:6px}
+.btns2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.empty{padding:14px;border:1px dashed var(--line);border-radius:var(--r2);text-align:center;color:var(--muted);font-size:12px;line-height:1.6}
+.pipeline{display:flex;flex-direction:column;gap:8px;max-height:350px;overflow:auto;padding-right:2px}
+.step{border:1px solid var(--line);border-radius:var(--r2);background:rgba(2,6,23,.42);padding:9px}
+.stepTop{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center}
+.idx{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#001018;background:linear-gradient(135deg,var(--p),var(--b));font-weight:900;font-size:12px}
+.stName{font-size:13px;font-weight:800}
+.stDesc{font-size:11px;color:var(--muted);margin-top:3px}
+.stActions{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+
+/* workspace */
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 15px;border-bottom:1px solid var(--line);background:rgba(2,6,23,.34)}
+.pill{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:rgba(2,6,23,.38);font-size:12px;color:var(--sub)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.workGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:15px}
+.card{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:
+linear-gradient(45deg,rgba(148,163,184,.07) 25%,transparent 25%),
+linear-gradient(-45deg,rgba(148,163,184,.07) 25%,transparent 25%),
+linear-gradient(45deg,transparent 75%,rgba(148,163,184,.07) 75%),
+linear-gradient(-45deg,transparent 75%,rgba(148,163,184,.07) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0}
+.ch{display:flex;justify-content:space-between;padding:9px 11px;background:rgba(15,23,42,.92);border-bottom:1px solid var(--line);font-size:13px;font-weight:800}
+.ch span:last-child{color:var(--p);font-size:11px}
+.cwrap{position:relative;display:grid;place-items:center;min-height:350px;padding:12px;overflow:hidden}
+canvas{max-width:100%;max-height:64vh;border-radius:8px;background:#020617;box-shadow:0 12px 34px rgba(0,0,0,.34)}
+.loadingMask{display:none;position:absolute;inset:0;background:rgba(2,6,23,.62);backdrop-filter:blur(3px);place-items:center;color:var(--p);font-weight:900}
+.loading .loadingMask{display:grid}
+.info{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 15px 15px}
+
+/* compare */
+.compareBox{position:relative;width:100%;height:100%;display:grid;place-items:center}
+.compareStage{position:relative;display:inline-block;max-width:100%}
+.compareStage canvas{display:block}
+#cmpOriginal{position:relative;z-index:1}
+.cmpClip{position:absolute;z-index:2;left:0;top:0;bottom:0;overflow:hidden;width:50%}
+.cmpClip canvas{max-width:none;max-height:none;box-shadow:none}
+.cmpLine{position:absolute;z-index:3;top:0;bottom:0;width:2px;background:var(--p);left:50%;box-shadow:0 0 12px var(--p)}
+.cmpHandle{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:999px;border:2px solid var(--p);background:rgba(15,23,42,.9);display:grid;place-items:center;color:var(--p);font-size:13px;box-shadow:0 0 18px rgba(0,212,255,.35)}
+#compareRange{position:absolute;z-index:5;left:0;right:0;bottom:12px;width:86%;margin:auto}
+
+/* hist */
+.histGrid{display:grid;grid-template-columns:1fr;gap:10px}
+.histCanvas{width:100%;height:130px;max-height:none;box-shadow:none;border:1px solid var(--line)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tab{min-height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:rgba(2,6,23,.44);color:var(--sub);font-size:12px}
+.tab.active{color:#001018;background:linear-gradient(135deg,var(--p),var(--b));font-weight:900}
+
+/* magnifier */
+.mag{position:fixed;z-index:40;display:none;width:170px;border:1px solid var(--line2);border-radius:14px;background:rgba(15,23,42,.96);box-shadow:var(--shadow);padding:10px;pointer-events:none}
+.mag canvas{width:140px;height:140px;image-rendering:pixelated;display:block;margin:auto;box-shadow:none;border:1px solid var(--line);border-radius:8px}
+.magInfo{font-size:11px;color:var(--sub);line-height:1.5;margin-top:8px;text-align:center}
+
+.note h3{margin:0 0 8px;color:var(--p);font-size:14px}
+.note p,.note li{font-size:12px;color:var(--sub);line-height:1.65}
+.note ul{margin:8px 0 0;padding-left:18px}
+.brand{text-align:center}
+.logo{width:64px;height:64px;margin:0 auto 12px;border-radius:18px;display:grid;place-items:center;background:linear-gradient(135deg,var(--p),var(--b));color:#001018;font-size:22px;font-weight:900;box-shadow:0 0 28px rgba(0,212,255,.28)}
+.brand h3{margin:0;font-size:16px}
+.qr{width:138px;height:138px;margin:12px auto 0;padding:8px;border:1px solid var(--line2);border-radius:14px;background:#fff;display:grid;place-items:center}
+.qr img{width:100%;height:100%;object-fit:cover}
+.qrf{color:#0f172a;font-size:12px;font-weight:900;line-height:1.4}
+.toast{position:fixed;z-index:60;right:20px;bottom:20px;min-width:240px;max-width:calc(100vw - 40px);padding:12px 14px;border-radius:12px;background:rgba(15,23,42,.96);border:1px solid var(--line2);box-shadow:var(--shadow);font-size:13px;line-height:1.5;opacity:0;transform:translateY(16px);pointer-events:none;transition:.2s}
+.toast.show{opacity:1;transform:translateY(0)}
+@media(max-width:1320px){.grid{grid-template-columns:330px minmax(0,1fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+@media(max-width:1023px){.grid{grid-template-columns:1fr}.left,.right{display:grid;grid-template-columns:1fr 1fr;gap:16px}.cwrap{min-height:280px}}
+@media(max-width:767px){.app{width:calc(100% - 20px);padding-top:10px}.header{flex-direction:column;align-items:flex-start}.actions{width:100%;justify-content:stretch}.actions .btn{flex:1 1 auto}h1{font-size:20px}.left,.right{grid-template-columns:1fr}.workGrid{grid-template-columns:1fr;padding:12px}.info,.metrics{grid-template-columns:1fr 1fr}.cwrap{min-height:230px}canvas{max-height:52vh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="brand-title">
+      <div class="mark" id="appMark">IP</div>
+      <div>
+        <h1 id="appName">图像预处理沙盘演示工具</h1>
+        <div class="sub" id="appSub">V2.0 高级实验版｜教学、实验与工业视觉入门</div>
+      </div>
+    </div>
+    <div class="actions">
+      <input class="file" id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" />
+      <button class="btn primary" id="btnUpload">上传图片</button>
+      <button class="btn" id="btnSample">加载示例</button>
+      <button class="btn" id="btnReset">重置</button>
+      <button class="btn ok" id="btnExport">导出结果</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="left stack">
+      <div class="panel">
+        <div class="ph"><h2>图像导入</h2><span class="kicker">File</span></div>
+        <div class="pb stack">
+          <div class="drop" id="drop">
+            <div style="font-size:26px;color:var(--p);font-weight:900">⬆</div>
+            <div style="font-weight:800">拖拽图片到此处</div>
+            <div class="hint">支持 PNG / JPG / WEBP / BMP。所有处理均在浏览器本地完成。</div>
+          </div>
+          <div class="metrics">
+            <div class="metric"><div class="l">文件名</div><div class="v" id="mName">示例图像</div></div>
+            <div class="metric"><div class="l">文件大小</div><div class="v" id="mSize">内置生成</div></div>
+            <div class="metric"><div class="l">图像尺寸</div><div class="v" id="mDim">-</div></div>
+            <div class="metric"><div class="l">像素总量</div><div class="v" id="mPix">-</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h2>单步算法控制</h2><span class="kicker">Algorithm</span></div>
+        <div class="pb stack">
+          <div>
+            <div class="sec">选择预处理方法</div>
+            <select id="algSelect"></select>
+          </div>
+          <div>
+            <div class="sec">参数配置</div>
+            <div id="params" class="parambox"></div>
+          </div>
+          <div class="btns2">
+            <button class="btn primary" id="btnApply">应用单步</button>
+            <button class="btn" id="btnAdd">添加流程</button>
+          </div>
+          <div class="hint">V2.0 启用 Web Worker：复杂滤波、形态学与边缘检测在后台线程执行，减少 UI 卡顿。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h2>流程沙盘</h2><span class="kicker">Pipeline</span></div>
+        <div class="pb stack">
+          <div id="pipeline" class="pipeline"></div>
+          <div class="btns2">
+            <button class="btn primary" id="btnRun">执行流程</button>
+            <button class="btn bad" id="btnClear">清空流程</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="pill"><span class="dot"></span><span id="status">就绪：本地图像处理实验环境已启动</span></div>
+        <div class="actions">
+          <button class="btn sm" id="btnCompare">滑动对比</button>
+          <button class="btn sm" id="btnNormal">双画布</button>
+          <button class="btn sm" id="btnResultAsOriginal">结果作为原图</button>
+          <button class="btn sm" id="btnMagnifier">放大镜：开</button>
+        </div>
+      </div>
+
+      <div id="normalView" class="workGrid">
+        <div class="card">
+          <div class="ch"><span>原始图像</span><span>Original</span></div>
+          <div class="cwrap"><canvas id="originalCanvas"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="ch"><span>处理结果</span><span>Processed</span></div>
+          <div class="cwrap" id="procWrap"><canvas id="processedCanvas"></canvas><div class="loadingMask">Worker 处理中...</div></div>
+        </div>
+      </div>
+
+      <div id="compareView" class="workGrid" style="display:none;grid-template-columns:1fr;">
+        <div class="card">
+          <div class="ch"><span>滑动对比器</span><span>Original ↔ Processed</span></div>
+          <div class="cwrap" style="min-height:520px">
+            <div class="compareBox">
+              <div class="compareStage" id="compareStage">
+                <canvas id="cmpOriginal"></canvas>
+                <div class="cmpClip" id="cmpClip"><canvas id="cmpProcessed"></canvas></div>
+                <div class="cmpLine" id="cmpLine"></div>
+                <div class="cmpHandle" id="cmpHandle">↔</div>
+                <input id="compareRange" type="range" min="0" max="100" value="50" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="info">
+        <div class="metric"><div class="l">当前算法</div><div class="v" id="iAlg">-</div></div>
+        <div class="metric"><div class="l">处理耗时</div><div class="v" id="iTime">-</div></div>
+        <div class="metric"><div class="l">流程步骤</div><div class="v" id="iSteps">0</div></div>
+        <div class="metric"><div class="l">运行模式</div><div class="v" id="iMode">单步预览</div></div>
+      </div>
+    </section>
+
+    <aside class="right stack">
+      <div class="panel">
+        <div class="ph"><h2>直方图分析</h2><span class="kicker">Histogram</span></div>
+        <div class="pb">
+          <div class="tabs">
+            <button class="tab active" data-hist="processed">结果图</button>
+            <button class="tab" data-hist="original">原图</button>
+          </div>
+          <div class="histGrid">
+            <canvas id="histRGB" class="histCanvas" width="280" height="130"></canvas>
+            <canvas id="histGray" class="histCanvas" width="280" height="130"></canvas>
+          </div>
+          <div class="hint" style="margin-top:10px">上方为 RGB 通道直方图，下方为灰度直方图。可配合亮度、对比度、阈值分割教学。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h2>教学说明</h2><span class="kicker">Teaching</span></div>
+        <div class="pb note" id="note"></div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><h2>品牌展示</h2><span class="kicker">Brand</span></div>
+        <div class="pb brand">
+          <div class="logo" id="brandLogo">B</div>
+          <h3 id="brandCompany">Brant 工业工具实验室</h3>
+          <div class="hint" id="brandSlogan">模块化 · 可扩展 · 工业级单文件 Web 工具</div>
+          <div class="qr">
+            <!--
+              二维码替换位置：
+              请在 CONFIG.brand.qrcodeBase64 中替换为真实二维码 base64。
+              推荐格式：
+              data:image/png;base64,你的二维码base64内容
+            -->
+            <img id="qrImg" alt="二维码" />
+            <div class="qrf" id="qrFallback">二维码<br>Base64<br>占位</div>
+          </div>
+          <div class="hint" style="margin-top:12px" id="brandMeta"></div>
+          <div class="hint" style="font-size:11px;color:var(--muted);margin-top:8px" id="copyright"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div id="mag" class="mag">
+  <canvas id="magCanvas" width="140" height="140"></canvas>
+  <div id="magInfo" class="magInfo">-</div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+/* =========================================================
+   1. CONFIG 配置层
+   ========================================================= */
+const CONFIG = {
+  app:{
+    name:"图像预处理沙盘演示工具",
+    subtitle:"V2.0 高级实验版｜教学、实验与工业视觉入门",
+    version:"2.0.0"
+  },
+  brand:{
+    companyName:"Brant 工业工具实验室",
+    author:"Brant",
+    officialAccount:"工业级前端工具",
+    contact:"contact@example.com",
+    slogan:"模块化 · 可扩展 · 工业级单文件 Web 工具",
+    logoText:"B",
+    // 二维码替换位置：将占位内容替换为真实二维码 base64
+    qrcodeBase64:"data:image/png;base64,请替换为你的二维码base64内容",
+    copyright:"© 2026 Brant. All rights reserved."
+  },
+  processing:{
+    maxFileSize:12*1024*1024,
+    maxCanvasWidth:1800,
+    maxCanvasHeight:1800,
+    debounceDelay:130,
+    defaultAlgorithm:"grayscale",
+    exportPrefix:"preprocess-v2-result"
+  },
+  algorithms:{
+    grayscale:{
+      label:"灰度化",cat:"基础处理",
+      params:{method:{type:"select",label:"灰度算法",value:"weighted",options:[
+        ["weighted","加权平均法"],["average","平均值法"],["max","最大值法"],["min","最小值法"]
+      ]}},
+      teach:["灰度化 Grayscale","将彩色图像转换为单通道亮度图，是二值化、边缘检测、OCR 前处理中的基础步骤。",["加权平均法更符合人眼亮度感知。","平均值法直观但精度较弱。","最大/最小值法适合观察极端通道影响。"]]
+    },
+    brightness:{
+      label:"亮度调整",cat:"基础处理",
+      params:{value:{type:"range",label:"亮度",value:0,min:-100,max:100,step:1}},
+      teach:["亮度 Brightness","整体增加或减少像素 RGB 值，用于模拟光照强弱变化。",["亮度变化会明显影响固定阈值分割。","过亮或过暗会导致细节丢失。"]]
+    },
+    contrast:{
+      label:"对比度调整",cat:"基础处理",
+      params:{value:{type:"range",label:"对比度",value:0,min:-100,max:100,step:1}},
+      teach:["对比度 Contrast","增强或削弱明暗差异，常用于强化目标与背景区别。",["高对比度可强化边缘。","过度增强会放大噪声。"]]
+    },
+    invert:{
+      label:"反色",cat:"基础处理",
+      params:{},
+      teach:["反色 Invert","对 RGB 通道执行 255-value 映射。",["适合讲解基础像素运算。","可用于黑白前景背景互换。"]]
+    },
+    threshold:{
+      label:"固定阈值二值化",cat:"分割处理",
+      params:{value:{type:"range",label:"阈值",value:128,min:0,max:255,step:1},invert:{type:"checkbox",label:"反向二值化",value:false}},
+      teach:["固定阈值 Threshold","按单一阈值将灰度图分为黑白两类。",["适合光照均匀图像。","建议先灰度化再阈值分割。"]]
+    },
+    adaptiveThreshold:{
+      label:"自适应阈值",cat:"分割处理",
+      params:{
+        block:{type:"select",label:"邻域大小",value:15,options:[[3,"3 × 3"],[5,"5 × 5"],[9,"9 × 9"],[15,"15 × 15"],[25,"25 × 25"]]},
+        c:{type:"range",label:"偏移常数 C",value:5,min:-30,max:30,step:1},
+        invert:{type:"checkbox",label:"反向二值化",value:false}
+      },
+      teach:["自适应阈值 Adaptive Threshold","根据局部邻域均值计算每个像素的阈值，适合光照不均场景。",["邻域越大，局部适应越平滑。","C 值可控制前景保留程度。","适合文档、OCR、背光不均图像。"]]
+    },
+    meanBlur:{
+      label:"均值滤波",cat:"滤波降噪",
+      params:{kernel:{type:"select",label:"核大小",value:3,options:[[3,"3 × 3"],[5,"5 × 5"],[7,"7 × 7"]]}},
+      teach:["均值滤波 Mean Blur","用邻域平均值替代中心像素，降低随机噪声但会损失边缘。",["核越大越平滑。","适合讲解卷积核概念。"]]
+    },
+    gaussianBlur:{
+      label:"高斯模糊",cat:"滤波降噪",
+      params:{kernel:{type:"select",label:"核大小",value:5,options:[[3,"3 × 3"],[5,"5 × 5"],[7,"7 × 7"]]}},
+      teach:["高斯模糊 Gaussian Blur","使用中心权重更高的卷积核进行平滑，常作为边缘检测前处理。",["比均值滤波更自然。","常见流程：灰度化 → 高斯模糊 → 边缘检测。"]]
+    },
+    medianBlur:{
+      label:"中值滤波",cat:"滤波降噪",
+      params:{kernel:{type:"select",label:"核大小",value:3,options:[[3,"3 × 3"],[5,"5 × 5"],[7,"7 × 7"]]}},
+      teach:["中值滤波 Median Blur","用邻域中位数替代中心像素，对椒盐噪声特别有效。",["相比均值滤波更能保护边缘。","核过大会造成块状感。"]]
+    },
+    sobel:{
+      label:"Sobel 边缘检测",cat:"边缘检测",
+      params:{direction:{type:"select",label:"检测方向",value:"both",options:[["both","综合梯度"],["x","Sobel X"],["y","Sobel Y"]]},strength:{type:"range",label:"边缘强度",value:1,min:.5,max:3,step:.1},invert:{type:"checkbox",label:"边缘反色",value:false}},
+      teach:["Sobel 边缘检测","通过水平和垂直灰度梯度提取边缘。",["Sobel X 对垂直边缘敏感。","Sobel Y 对水平边缘敏感。"]]
+    },
+    prewitt:{
+      label:"Prewitt 边缘检测",cat:"边缘检测",
+      params:{direction:{type:"select",label:"检测方向",value:"both",options:[["both","综合梯度"],["x","Prewitt X"],["y","Prewitt Y"]]},strength:{type:"range",label:"边缘强度",value:1,min:.5,max:4,step:.1},invert:{type:"checkbox",label:"边缘反色",value:false}},
+      teach:["Prewitt 边缘检测","Prewitt 与 Sobel 类似，但卷积权重更均匀，适合对比不同梯度算子效果。",["计算简单。","边缘响应通常比 Sobel 稍弱。"]]
+    },
+    laplacian:{
+      label:"Laplacian 边缘检测",cat:"边缘检测",
+      params:{kernel:{type:"select",label:"算子类型",value:"4",options:[["4","四邻域"],["8","八邻域"]]},strength:{type:"range",label:"边缘强度",value:1,min:.5,max:4,step:.1},invert:{type:"checkbox",label:"边缘反色",value:false}},
+      teach:["Laplacian 边缘检测","二阶微分边缘算子，对灰度突变区域敏感。",["对噪声较敏感，建议先模糊。","可用于轮廓增强教学。"]]
+    },
+    morphology:{
+      label:"形态学操作",cat:"形态学",
+      params:{
+        op:{type:"select",label:"操作类型",value:"erode",options:[["erode","腐蚀 Erosion"],["dilate","膨胀 Dilation"],["open","开运算 Opening"],["close","闭运算 Closing"]]},
+        kernel:{type:"select",label:"核大小",value:3,options:[[3,"3 × 3"],[5,"5 × 5"],[7,"7 × 7"]]},
+        iter:{type:"range",label:"迭代次数",value:1,min:1,max:5,step:1},
+        threshold:{type:"range",label:"二值化阈值",value:128,min:0,max:255,step:1}
+      },
+      teach:["形态学 Morphology","针对二值图像的结构化处理，包括腐蚀、膨胀、开运算、闭运算。",["腐蚀可去除小白点、收缩前景。","膨胀可填补小孔、扩大前景。","开运算先腐蚀后膨胀，常用于去噪。","闭运算先膨胀后腐蚀，常用于补缝。"]]
+    },
+    rgbChannel:{
+      label:"RGB 通道分离",cat:"色彩分析",
+      params:{channel:{type:"select",label:"通道模式",value:"rGray",options:[["rGray","红通道灰度"],["gGray","绿通道灰度"],["bGray","蓝通道灰度"],["rOnly","仅保留红色"],["gOnly","仅保留绿色"],["bOnly","仅保留蓝色"]]}},
+      teach:["RGB 通道分离","分别观察彩色图像的 R/G/B 通道信息。",["有助于理解彩色图像由多个通道组成。","工业颜色检测常需要分析特定通道。"]]
+    }
+  }
+};
+
+/* =========================================================
+   2. AppState
+   ========================================================= */
+const State = {
+  image:{original:null,processed:null,width:0,height:0,fileName:"示例图像",fileSize:0,lastTime:0},
+  alg:CONFIG.processing.defaultAlgorithm,
+  params:{},
+  pipeline:[],
+  histTarget:"processed",
+  compare:false,
+  magnifier:true,
+  worker:null,
+  jobId:0
+};
+
+/* =========================================================
+   3. Utils
+   ========================================================= */
+const $=s=>document.querySelector(s);
+const $$=s=>Array.from(document.querySelectorAll(s));
+const clamp=(v,min=0,max=255)=>Math.max(min,Math.min(max,v));
+const clone=img=>new ImageData(new Uint8ClampedArray(img.data),img.width,img.height);
+const debounce=(fn,d)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),d)}};
+const bytes=b=>!b?"内置生成":(()=>{let u=["B","KB","MB","GB"],i=0,n=b;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?2:0)+" "+u[i]})();
+const ts=()=>{const d=new Date(),p=n=>String(n).padStart(2,"0");return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`};
+const defParams=type=>{const r={},ps=CONFIG.algorithms[type].params||{};Object.keys(ps).forEach(k=>r[k]=ps[k].value);return r};
+const toast=(msg,d=2200)=>{const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),d)};
+const safeId=()=>crypto?.randomUUID?crypto.randomUUID():"id-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");
+const paramText=(type,p)=>Object.keys(p||{}).map(k=>{
+  const d=CONFIG.algorithms[type].params[k]; if(!d)return "";
+  let v=p[k]; if(d.type==="select"){const o=d.options.find(x=>String(x[0])===String(v));v=o?o[1]:v}
+  if(d.type==="checkbox")v=v?"是":"否";
+  return `${d.label}:${v}`;
+}).filter(Boolean).join(" / ")||"无参数";
+
+/* =========================================================
+   4. Web Worker 模块
+   ========================================================= */
+const WorkerModule=(()=>{
+  function create(){
+    const code = `
+    const clamp=(v,min=0,max=255)=>Math.max(min,Math.min(max,v));
+    const clone=img=>new ImageData(new Uint8ClampedArray(img.data),img.width,img.height);
+
+    self.onmessage=e=>{
+      const {id,mode,type,params,imageData,steps}=e.data;
+      const t0=performance.now();
+      try{
+        let out;
+        if(mode==="pipeline"){
+          out=clone(imageData);
+          for(const s of steps){ if(s.enabled!==false) out=process(s.type,s.params,out); }
+        }else{
+          out=process(type,params,imageData);
+        }
+        self.postMessage({id,ok:true,imageData:out,time:performance.now()-t0},[out.data.buffer]);
+      }catch(err){
+        self.postMessage({id,ok:false,error:err.message||String(err)});
+      }
+    };
+
+    function process(type,p,img){
+      switch(type){
+        case "grayscale":return grayscale(img,p);
+        case "brightness":return brightness(img,p);
+        case "contrast":return contrast(img,p);
+        case "invert":return invert(img);
+        case "threshold":return threshold(img,p);
+        case "adaptiveThreshold":return adaptiveThreshold(img,p);
+        case "meanBlur":return meanBlur(img,+p.kernel||3);
+        case "gaussianBlur":return gaussianBlur(img,+p.kernel||5);
+        case "medianBlur":return medianBlur(img,+p.kernel||3);
+        case "sobel":return gradientEdge(img,p,"sobel");
+        case "prewitt":return gradientEdge(img,p,"prewitt");
+        case "laplacian":return laplacian(img,p);
+        case "morphology":return morphology(img,p);
+        case "rgbChannel":return rgbChannel(img,p);
+        default:return clone(img);
+      }
+    }
+
+    function grayscale(img,p={}){
+      const out=clone(img),d=out.data,m=p.method||"weighted";
+      for(let i=0;i<d.length;i+=4){
+        const r=d[i],g=d[i+1],b=d[i+2];let y;
+        if(m==="average")y=(r+g+b)/3;else if(m==="max")y=Math.max(r,g,b);else if(m==="min")y=Math.min(r,g,b);else y=.299*r+.587*g+.114*b;
+        d[i]=d[i+1]=d[i+2]=y;
+      }
+      return out;
+    }
+    function brightness(img,p={}){
+      const out=clone(img),d=out.data,v=+p.value||0;
+      for(let i=0;i<d.length;i+=4){d[i]=clamp(d[i]+v);d[i+1]=clamp(d[i+1]+v);d[i+2]=clamp(d[i+2]+v)}
+      return out;
+    }
+    function contrast(img,p={}){
+      const out=clone(img),d=out.data,v=+p.value||0,f=(259*(v+255))/(255*(259-v));
+      for(let i=0;i<d.length;i+=4){d[i]=clamp(f*(d[i]-128)+128);d[i+1]=clamp(f*(d[i+1]-128)+128);d[i+2]=clamp(f*(d[i+2]-128)+128)}
+      return out;
+    }
+    function invert(img){
+      const out=clone(img),d=out.data;
+      for(let i=0;i<d.length;i+=4){d[i]=255-d[i];d[i+1]=255-d[i+1];d[i+2]=255-d[i+2]}
+      return out;
+    }
+    function threshold(img,p={}){
+      const g=grayscale(img),out=clone(g),d=out.data,t=+(p.value??128),inv=!!p.invert;
+      for(let i=0;i<d.length;i+=4){let v=d[i]>=t?255:0;if(inv)v=255-v;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
+      return out;
+    }
+    function adaptiveThreshold(img,p={}){
+      const g=grayscale(img),w=g.width,h=g.height,src=g.data,out=new ImageData(w,h),dst=out.data;
+      const block=+(p.block||15),r=Math.floor(block/2),C=+(p.c||0),inv=!!p.invert;
+      const integ=new Float64Array((w+1)*(h+1));
+      for(let y=1;y<=h;y++){
+        let row=0;
+        for(let x=1;x<=w;x++){
+          row+=src[((y-1)*w+(x-1))*4];
+          integ[y*(w+1)+x]=integ[(y-1)*(w+1)+x]+row;
+        }
+      }
+      for(let y=0;y<h;y++){
+        for(let x=0;x<w;x++){
+          const x1=Math.max(0,x-r),y1=Math.max(0,y-r),x2=Math.min(w-1,x+r),y2=Math.min(h-1,y+r);
+          const A=y1*(w+1)+x1,B=y1*(w+1)+(x2+1),Cidx=(y2+1)*(w+1)+x1,D=(y2+1)*(w+1)+(x2+1);
+          const area=(x2-x1+1)*(y2-y1+1),mean=(integ[D]-integ[B]-integ[Cidx]+integ[A])/area;
+          let v=src[(y*w+x)*4]>(mean-C)?255:0;if(inv)v=255-v;
+          const di=(y*w+x)*4;dst[di]=dst[di+1]=dst[di+2]=v;dst[di+3]=255;
+        }
+      }
+      return out;
+    }
+    function meanBlur(img,k=3){
+      const r=Math.floor(k/2),w=img.width,h=img.height,src=img.data,out=new ImageData(w,h),dst=out.data;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        let rr=0,gg=0,bb=0,aa=0,c=0;
+        for(let ky=-r;ky<=r;ky++)for(let kx=-r;kx<=r;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),i=(py*w+px)*4;
+          rr+=src[i];gg+=src[i+1];bb+=src[i+2];aa+=src[i+3];c++;
+        }
+        const di=(y*w+x)*4;dst[di]=rr/c;dst[di+1]=gg/c;dst[di+2]=bb/c;dst[di+3]=aa/c;
+      }
+      return out;
+    }
+    function gaussianBlur(img,k=5){
+      const K={
+        3:{s:3,w:[1,2,1,2,4,2,1,2,1],sum:16},
+        5:{s:5,w:[1,4,6,4,1,4,16,24,16,4,6,24,36,24,6,4,16,24,16,4,1,4,6,4,1],sum:256},
+        7:{s:7,w:[1,6,15,20,15,6,1,6,36,90,120,90,36,6,15,90,225,300,225,90,15,20,120,300,400,300,120,20,15,90,225,300,225,90,15,6,36,90,120,90,36,6,1,6,15,20,15,6,1],sum:4096}
+      }[k]||K?.[5];
+      return conv(img,K.w,K.s,K.sum,0);
+    }
+    function medianBlur(img,k=3){
+      const r=Math.floor(k/2),w=img.width,h=img.height,src=img.data,out=new ImageData(w,h),dst=out.data;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const R=[],G=[],B=[];
+        for(let ky=-r;ky<=r;ky++)for(let kx=-r;kx<=r;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),i=(py*w+px)*4;
+          R.push(src[i]);G.push(src[i+1]);B.push(src[i+2]);
+        }
+        R.sort((a,b)=>a-b);G.sort((a,b)=>a-b);B.sort((a,b)=>a-b);
+        const m=Math.floor(R.length/2),di=(y*w+x)*4;dst[di]=R[m];dst[di+1]=G[m];dst[di+2]=B[m];dst[di+3]=src[di+3];
+      }
+      return out;
+    }
+    function gradientEdge(img,p={},kind){
+      const g=grayscale(img),w=g.width,h=g.height,src=g.data,out=new ImageData(w,h),dst=out.data;
+      const sobelX=[-1,0,1,-2,0,2,-1,0,1],sobelY=[-1,-2,-1,0,0,0,1,2,1];
+      const preX=[-1,0,1,-1,0,1,-1,0,1],preY=[-1,-1,-1,0,0,0,1,1,1];
+      const gx=kind==="sobel"?sobelX:preX,gy=kind==="sobel"?sobelY:preY,dir=p.direction||"both",str=+p.strength||1,inv=!!p.invert;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        let sx=0,sy=0;
+        for(let ky=-1;ky<=1;ky++)for(let kx=-1;kx<=1;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),ii=(py*w+px)*4,ki=(ky+1)*3+(kx+1),v=src[ii];
+          sx+=v*gx[ki];sy+=v*gy[ki];
+        }
+        let m=dir==="x"?Math.abs(sx):dir==="y"?Math.abs(sy):Math.sqrt(sx*sx+sy*sy);
+        m=clamp(m*str);if(inv)m=255-m;
+        const di=(y*w+x)*4;dst[di]=dst[di+1]=dst[di+2]=m;dst[di+3]=255;
+      }
+      return out;
+    }
+    function laplacian(img,p={}){
+      const g=grayscale(img),w=g.width,h=g.height,src=g.data,out=new ImageData(w,h),dst=out.data;
+      const k4=[0,-1,0,-1,4,-1,0,-1,0],k8=[-1,-1,-1,-1,8,-1,-1,-1,-1],K=p.kernel==="8"?k8:k4,str=+p.strength||1,inv=!!p.invert;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        let sum=0;
+        for(let ky=-1;ky<=1;ky++)for(let kx=-1;kx<=1;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),v=src[(py*w+px)*4],ki=(ky+1)*3+(kx+1);
+          sum+=v*K[ki];
+        }
+        let m=clamp(Math.abs(sum)*str);if(inv)m=255-m;
+        const di=(y*w+x)*4;dst[di]=dst[di+1]=dst[di+2]=m;dst[di+3]=255;
+      }
+      return out;
+    }
+    function morphology(img,p={}){
+      let bin=threshold(img,{value:+p.threshold||128,invert:false});
+      const op=p.op||"erode",k=+p.kernel||3,it=+p.iter||1;
+      const er=x=>morphOnce(x,k,"erode"),di=x=>morphOnce(x,k,"dilate");
+      let out=bin;
+      for(let n=0;n<it;n++){
+        if(op==="erode")out=er(out);
+        else if(op==="dilate")out=di(out);
+        else if(op==="open")out=di(er(out));
+        else if(op==="close")out=er(di(out));
+      }
+      return out;
+    }
+    function morphOnce(img,k,op){
+      const r=Math.floor(k/2),w=img.width,h=img.height,src=img.data,out=new ImageData(w,h),dst=out.data;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        let val=op==="erode"?255:0;
+        for(let ky=-r;ky<=r;ky++)for(let kx=-r;kx<=r;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),v=src[(py*w+px)*4];
+          if(op==="erode")val=Math.min(val,v);else val=Math.max(val,v);
+        }
+        const di=(y*w+x)*4;dst[di]=dst[di+1]=dst[di+2]=val;dst[di+3]=255;
+      }
+      return out;
+    }
+    function rgbChannel(img,p={}){
+      const out=clone(img),d=out.data,c=p.channel||"rGray";
+      for(let i=0;i<d.length;i+=4){
+        const r=d[i],g=d[i+1],b=d[i+2];
+        if(c==="rGray")d[i]=d[i+1]=d[i+2]=r;
+        else if(c==="gGray")d[i]=d[i+1]=d[i+2]=g;
+        else if(c==="bGray")d[i]=d[i+1]=d[i+2]=b;
+        else if(c==="rOnly"){d[i]=r;d[i+1]=0;d[i+2]=0}
+        else if(c==="gOnly"){d[i]=0;d[i+1]=g;d[i+2]=0}
+        else if(c==="bOnly"){d[i]=0;d[i+1]=0;d[i+2]=b}
+      }
+      return out;
+    }
+    function conv(img,W,s,div,offset=0){
+      const r=Math.floor(s/2),w=img.width,h=img.height,src=img.data,out=new ImageData(w,h),dst=out.data;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        let R=0,G=0,B=0;
+        for(let ky=-r;ky<=r;ky++)for(let kx=-r;kx<=r;kx++){
+          const px=Math.min(w-1,Math.max(0,x+kx)),py=Math.min(h-1,Math.max(0,y+ky)),i=(py*w+px)*4,wi=(ky+r)*s+(kx+r),ww=W[wi];
+          R+=src[i]*ww;G+=src[i+1]*ww;B+=src[i+2]*ww;
+        }
+        const di=(y*w+x)*4;dst[di]=clamp(R/div+offset);dst[di+1]=clamp(G/div+offset);dst[di+2]=clamp(B/div+offset);dst[di+3]=src[di+3];
+      }
+      return out;
+    }
+    `;
+    const blob=new Blob([code],{type:"application/javascript"});
+    State.worker=new Worker(URL.createObjectURL(blob));
+    State.worker.onmessage=e=>{
+      const {id,ok,imageData,time,error}=e.data;
+      if(id!==State.jobId)return;
+      UI.loading(false);
+      if(!ok){toast("Worker 处理失败："+error);return}
+      State.image.processed=imageData;
+      State.image.lastTime=time;
+      Canvas.renderProcessed(imageData);
+      Hist.render();
+      UI.metrics({time:time.toFixed(1)+" ms"});
+      UI.status("处理完成：后台 Worker 用时 "+time.toFixed(1)+" ms");
+    };
+  }
+  function runSingle(type,params){
+    if(!State.image.original)return toast("请先加载图片。");
+    UI.loading(true);
+    const id=++State.jobId;
+    const img=clone(State.image.original);
+    State.worker.postMessage({id,mode:"single",type,params,imageData:img},[img.data.buffer]);
+  }
+  function runPipeline(){
+    if(!State.image.original)return toast("请先加载图片。");
+    const steps=State.pipeline.filter(s=>s.enabled!==false);
+    if(!steps.length)return toast("流程中暂无启用步骤。");
+    UI.loading(true);
+    const id=++State.jobId;
+    const img=clone(State.image.original);
+    State.worker.postMessage({id,mode:"pipeline",imageData:img,steps},[img.data.buffer]);
+    UI.metrics({alg:"流程沙盘",mode:"流程执行"});
+  }
+  return {create,runSingle,runPipeline};
+})();
+
+/* =========================================================
+   5. Canvas 模块
+   ========================================================= */
+const Canvas=(()=>{
+  const oc=$("#originalCanvas"),pc=$("#processedCanvas"),co=$("#cmpOriginal"),cp=$("#cmpProcessed");
+  const octx=oc.getContext("2d",{willReadFrequently:true}),pctx=pc.getContext("2d",{willReadFrequently:true});
+  const coctx=co.getContext("2d"),cpctx=cp.getContext("2d");
+
+  function setSize(w,h){[oc,pc,co,cp].forEach(c=>{c.width=w;c.height=h})}
+  function limit(w,h){
+    const mw=CONFIG.processing.maxCanvasWidth,mh=CONFIG.processing.maxCanvasHeight,r=Math.min(mw/w,mh/h,1);
+    return {w:Math.round(w*r),h:Math.round(h*r)}
+  }
+  function drawImage(img){
+    const s=limit(img.width,img.height);
+    setSize(s.w,s.h);
+    octx.clearRect(0,0,s.w,s.h);
+    octx.drawImage(img,0,0,s.w,s.h);
+    State.image.original=octx.getImageData(0,0,s.w,s.h);
+    State.image.processed=clone(State.image.original);
+    State.image.width=s.w;State.image.height=s.h;
+    renderOriginal();renderProcessed(State.image.processed);UI.meta();Hist.render();Compare.refresh();
+  }
+  function renderOriginal(){if(!State.image.original)return;octx.putImageData(State.image.original,0,0);coctx.putImageData(State.image.original,0,0);Compare.refresh()}
+  function renderProcessed(img){if(!img)return;pctx.putImageData(img,0,0);cpctx.putImageData(img,0,0);Compare.refresh()}
+  function resultAsOriginal(){
+    if(!State.image.processed)return toast("暂无处理结果。");
+    State.image.original=clone(State.image.processed);
+    renderOriginal();
+    toast("已将处理结果设置为新的原图。");
+    Hist.render();
+  }
+  function exportResult(){
+    if(!State.image.processed)return toast("暂无可导出的处理结果。");
+    const a=document.createElement("a");
+    a.download=`${CONFIG.processing.exportPrefix}-${ts()}.png`;
+    a.href=pc.toDataURL("image/png");
+    a.click();
+  }
+  return {drawImage,renderOriginal,renderProcessed,resultAsOriginal,exportResult,oc,pc};
+})();
+
+/* =========================================================
+   6. 文件模块
+   ========================================================= */
+const FileModule=(()=>{
+  function bind(){
+    $("#btnUpload").onclick=()=>$("#fileInput").click();
+    $("#fileInput").onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=""};
+    const d=$("#drop");
+    d.onclick=()=>$("#fileInput").click();
+    ["dragenter","dragover"].forEach(x=>d.addEventListener(x,e=>{e.preventDefault();d.classList.add("drag")}));
+    ["dragleave","drop"].forEach(x=>d.addEventListener(x,e=>{e.preventDefault();d.classList.remove("drag")}));
+    d.addEventListener("drop",e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+  }
+  function load(file){
+    if(!window.FileReader)return toast("浏览器不支持 FileReader。");
+    if(!file.type.startsWith("image/"))return toast("请选择图片文件。");
+    if(file.size>CONFIG.processing.maxFileSize)return toast("文件过大，建议不超过 12MB。");
+    const r=new FileReader();
+    r.onerror=()=>toast("文件读取失败。");
+    r.onload=e=>{
+      const img=new Image();
+      img.onerror=()=>toast("图片加载失败，格式可能不受支持。");
+      img.onload=()=>{
+        State.image.fileName=file.name;State.image.fileSize=file.size;
+        Canvas.drawImage(img);
+        UI.status("图片加载完成。");
+        UI.applyDebounced();
+      };
+      img.src=e.target.result;
+    };
+    r.readAsDataURL(file);
+  }
+  function sample(){
+    const c=document.createElement("canvas"),w=960,h=600;c.width=w;c.height=h;
+    const x=c.getContext("2d");
+    const g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,"#e0f2fe");g.addColorStop(.45,"#94a3b8");g.addColorStop(1,"#0f172a");x.fillStyle=g;x.fillRect(0,0,w,h);
+
+    x.save();x.translate(95,105);x.fillStyle="#1e293b";x.strokeStyle="#38bdf8";x.lineWidth=8;
+    roundRect(x,0,0,310,210,24);x.fill();x.stroke();
+    x.fillStyle="#e2e8f0";for(let i=0;i<5;i++){x.beginPath();x.arc(50+i*55,60,17,0,Math.PI*2);x.fill()}
+    x.strokeStyle="#f59e0b";x.lineWidth=6;x.beginPath();x.moveTo(55,150);x.lineTo(255,156);x.stroke();x.restore();
+
+    x.fillStyle="rgba(255,255,255,.9)";x.fillRect(520,75,280,370);
+    x.fillStyle="#0f172a";x.font="bold 30px Microsoft YaHei";x.fillText("OCR DEMO",565,135);
+    x.font="18px Microsoft YaHei";for(let i=0;i<10;i++){x.fillRect(555,178+i*25,185-(i%4)*24,7)}
+    x.strokeStyle="#ef4444";x.lineWidth=3;x.strokeRect(548,160,220,285);
+
+    x.fillStyle="rgba(34,197,94,.72)";x.beginPath();x.arc(430,420,70,0,Math.PI*2);x.fill();
+    x.fillStyle="rgba(59,130,246,.78)";x.fillRect(205,400,190,95);
+
+    let id=x.getImageData(0,0,w,h),d=id.data;
+    for(let i=0;i<d.length;i+=4){
+      if(Math.random()<.032){let n=Math.random()>.5?255:0;d[i]=d[i+1]=d[i+2]=n}
+      if(Math.random()<.008){d[i]=255;d[i+1]=80;d[i+2]=80}
+    }
+    x.putImageData(id,0,0);
+    const img=new Image();
+    img.onload=()=>{State.image.fileName="内置 V2.0 教学示例图";State.image.fileSize=0;Canvas.drawImage(img);UI.applyDebounced()};
+    img.src=c.toDataURL();
+  }
+  function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+  return {bind,sample};
+})();
+
+/* =========================================================
+   7. 直方图模块
+   ========================================================= */
+const Hist=(()=>{
+  const rgb=$("#histRGB"),gray=$("#histGray"),rctx=rgb.getContext("2d"),gctx=gray.getContext("2d");
+  function compute(img){
+    const R=new Uint32Array(256),G=new Uint32Array(256),B=new Uint32Array(256),Y=new Uint32Array(256);
+    if(!img)return {R,G,B,Y};
+    const d=img.data;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2],y=Math.round(.299*r+.587*g+.114*b);
+      R[r]++;G[g]++;B[b]++;Y[y]++;
+    }
+    return {R,G,B,Y};
+  }
+  function drawLine(ctx,arr,color,w,h,max){
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=1.2;
+    for(let i=0;i<256;i++){
+      const x=i/255*w,y=h-(arr[i]/max)*h;
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+  function render(){
+    const img=State.histTarget==="original"?State.image.original:State.image.processed;
+    const h=compute(img);
+    drawRGB(h);drawGray(h);
+  }
+  function drawRGB(h){
+    const w=rgb.width,hh=rgb.height;rctx.clearRect(0,0,w,hh);rctx.fillStyle="#020617";rctx.fillRect(0,0,w,hh);
+    rctx.strokeStyle="rgba(148,163,184,.16)";for(let i=0;i<5;i++){let y=i*hh/4;rctx.beginPath();rctx.moveTo(0,y);rctx.lineTo(w,y);rctx.stroke()}
+    const m=Math.max(...h.R,...h.G,...h.B,1);
+    drawLine(rctx,h.R,"rgba(239,68,68,.95)",w,hh,m);
+    drawLine(rctx,h.G,"rgba(34,197,94,.95)",w,hh,m);
+    drawLine(rctx,h.B,"rgba(59,130,246,.95)",w,hh,m);
+    rctx.fillStyle="#94a3b8";rctx.font="11px sans-serif";rctx.fillText("RGB Histogram",8,14);
+  }
+  function drawGray(h){
+    const w=gray.width,hh=gray.height;gctx.clearRect(0,0,w,hh);gctx.fillStyle="#020617";gctx.fillRect(0,0,w,hh);
+    const m=Math.max(...h.Y,1);
+    gctx.fillStyle="rgba(0,212,255,.75)";
+    for(let i=0;i<256;i++){const bar=h.Y[i]/m*hh;gctx.fillRect(i/256*w,hh-bar,w/256+1,bar)}
+    gctx.fillStyle="#94a3b8";gctx.font="11px sans-serif";gctx.fillText("Gray Histogram",8,14);
+  }
+  function bind(){
+    $$(".tab").forEach(btn=>btn.onclick=()=>{
+      $$(".tab").forEach(b=>b.classList.remove("active"));
+      btn.classList.add("active");
+      State.histTarget=btn.dataset.hist;
+      render();
+    });
+  }
+  return {render,bind};
+})();
+
+/* =========================================================
+   8. 滑动对比器模块
+   ========================================================= */
+const Compare=(()=>{
+  function bind(){
+    $("#btnCompare").onclick=()=>{State.compare=true;$("#normalView").style.display="none";$("#compareView").style.display="grid";refresh();};
+    $("#btnNormal").onclick=()=>{State.compare=false;$("#normalView").style.display="grid";$("#compareView").style.display="none";};
+    $("#compareRange").oninput=e=>set(+e.target.value);
+  }
+  function set(v){
+    $("#cmpClip").style.width=v+"%";
+    $("#cmpLine").style.left=v+"%";
+    $("#cmpHandle").style.left=v+"%";
+  }
+  function refresh(){
+    if(!State.image.original)return;
+    set(+$("#compareRange").value);
+  }
+  return {bind,refresh};
+})();
+
+/* =========================================================
+   9. 像素放大镜模块
+   ========================================================= */
+const Magnifier=(()=>{
+  const box=$("#mag"),mc=$("#magCanvas"),ctx=mc.getContext("2d"),info=$("#magInfo");
+  function bind(){
+    $("#btnMagnifier").onclick=()=>{
+      State.magnifier=!State.magnifier;
+      $("#btnMagnifier").textContent="放大镜："+(State.magnifier?"开":"关");
+      if(!State.magnifier)box.style.display="none";
+    };
+    [Canvas.oc,Canvas.pc].forEach(c=>{
+      c.addEventListener("mousemove",e=>move(e,c));
+      c.addEventListener("mouseleave",()=>box.style.display="none");
+    });
+  }
+  function move(e,canvas){
+    if(!State.magnifier)return;
+    const img=canvas===Canvas.oc?State.image.original:State.image.processed;
+    if(!img)return;
+    const rect=canvas.getBoundingClientRect();
+    const x=Math.floor((e.clientX-rect.left)*canvas.width/rect.width);
+    const y=Math.floor((e.clientY-rect.top)*canvas.height/rect.height);
+    if(x<0||y<0||x>=canvas.width||y>=canvas.height)return;
+    const sx=clamp(x-7,0,canvas.width-15),sy=clamp(y-7,0,canvas.height-15);
+    ctx.imageSmoothingEnabled=false;
+    ctx.clearRect(0,0,140,140);
+    ctx.drawImage(canvas,sx,sy,15,15,0,0,140,140);
+    ctx.strokeStyle="#00d4ff";ctx.lineWidth=1;ctx.strokeRect(65,65,10,10);
+    const i=(y*img.width+x)*4,d=img.data,Y=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);
+    info.innerHTML=`坐标：(${x}, ${y})<br>RGB：${d[i]}, ${d[i+1]}, ${d[i+2]} ｜ Gray：${Y}`;
+    box.style.left=Math.min(window.innerWidth-190,e.clientX+18)+"px";
+    box.style.top=Math.min(window.innerHeight-230,e.clientY+18)+"px";
+    box.style.display="block";
+  }
+  return {bind};
+})();
+
+/* =========================================================
+   10. Pipeline
+   ========================================================= */
+const Pipeline=(()=>{
+  function add(){
+    State.pipeline.push({id:safeId(),type:State.alg,name:CONFIG.algorithms[State.alg].label,params:JSON.parse(JSON.stringify(State.params)),enabled:true});
+    render();UI.metrics();toast("已添加流程步骤。");
+  }
+  function render(){
+    const box=$("#pipeline");
+    if(!State.pipeline.length){box.innerHTML='<div class="empty">暂无流程步骤。<br>选择算法后点击“添加流程”。</div>';return}
+    box.innerHTML=State.pipeline.map((s,i)=>`
+      <div class="step">
+        <div class="stepTop">
+          <div class="idx">${i+1}</div>
+          <div>
+            <div class="stName">${esc(s.name)} ${s.enabled?"":"<span style='color:#64748b'>(停用)</span>"}</div>
+            <div class="stDesc">${esc(paramText(s.type,s.params))}</div>
+          </div>
+          <div class="stActions">
+            <button class="btn sm" data-a="toggle" data-id="${s.id}">${s.enabled?"停用":"启用"}</button>
+            <button class="btn sm" data-a="up" data-id="${s.id}">↑</button>
+            <button class="btn sm" data-a="down" data-id="${s.id}">↓</button>
+            <button class="btn sm bad" data-a="del" data-id="${s.id}">删</button>
+          </div>
+        </div>
+      </div>`).join("");
+    box.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+      const id=b.dataset.id,a=b.dataset.a,idx=State.pipeline.findIndex(x=>x.id===id);
+      if(idx<0)return;
+      if(a==="toggle")State.pipeline[idx].enabled=!State.pipeline[idx].enabled;
+      if(a==="del")State.pipeline.splice(idx,1);
+      if(a==="up"&&idx>0)[State.pipeline[idx-1],State.pipeline[idx]]=[State.pipeline[idx],State.pipeline[idx-1]];
+      if(a==="down"&&idx<State.pipeline.length-1)[State.pipeline[idx+1],State.pipeline[idx]]=[State.pipeline[idx],State.pipeline[idx+1]];
+      render();UI.metrics();
+    });
+  }
+  function clear(){State.pipeline=[];render();UI.metrics();toast("流程已清空。")}
+  return {add,render,clear};
+})();
+
+/* =========================================================
+   11. UI
+   ========================================================= */
+const UI=(()=>{
+  let applyDebounced;
+  function init(){
+    $("#appName").textContent=CONFIG.app.name;$("#appSub").textContent=CONFIG.app.subtitle;
+    renderBrand();renderAlgSelect();
+    State.params=defParams(State.alg);
+    renderParams();renderNote();
+    applyDebounced=debounce(apply,CONFIG.processing.debounceDelay);
+    bind();
+    metrics();Pipeline.render();
+  }
+  function renderBrand(){
+    const b=CONFIG.brand;
+    $("#brandLogo").textContent=b.logoText;$("#brandCompany").textContent=b.companyName;$("#brandSlogan").textContent=b.slogan;
+    $("#brandMeta").innerHTML=`公众号：${b.officialAccount}<br>联系方式：${b.contact}<br>Author：${b.author}`;
+    $("#copyright").textContent=b.copyright;
+    const img=$("#qrImg"),fb=$("#qrFallback");
+    img.onload=()=>{img.style.display="block";fb.style.display="none"};
+    img.onerror=()=>{img.style.display="none";fb.style.display="block"};
+    img.src=b.qrcodeBase64;
+  }
+  function renderAlgSelect(){
+    const group={};
+    Object.entries(CONFIG.algorithms).forEach(([k,a])=>{(group[a.cat]??=[]).push([k,a])});
+    $("#algSelect").innerHTML=Object.entries(group).map(([cat,list])=>`<optgroup label="${cat}">${list.map(([k,a])=>`<option value="${k}">${a.label}</option>`).join("")}</optgroup>`).join("");
+    $("#algSelect").value=State.alg;
+  }
+  function renderParams(){
+    const ps=CONFIG.algorithms[State.alg].params||{},keys=Object.keys(ps),box=$("#params");
+    if(!keys.length){box.innerHTML='<div class="empty">该算法无可调参数。</div>';return}
+    box.innerHTML=keys.map(k=>{
+      const p=ps[k],v=State.params[k];
+      if(p.type==="range")return `<div class="ctrl"><div class="ctrl-row"><div><div class="clabel"><span>${p.label}</span><span id="pv-${k}">${v}</span></div><input data-p="${k}" type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"></div><input data-n="${k}" type="number" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}"></div></div>`;
+      if(p.type==="select")return `<div class="ctrl"><div class="clabel"><span>${p.label}</span></div><select data-p="${k}">${p.options.map(o=>`<option value="${o[0]}" ${String(o[0])===String(v)?"selected":""}>${o[1]}</option>`).join("")}</select></div>`;
+      if(p.type==="checkbox")return `<label class="ctrl" style="display:flex;gap:8px;align-items:center"><input data-p="${k}" type="checkbox" ${v?"checked":""}><span style="font-size:13px;color:var(--sub)">${p.label}</span></label>`;
+      return "";
+    }).join("");
+    box.querySelectorAll("[data-p]").forEach(el=>el.addEventListener("input",()=>{
+      const k=el.dataset.p,d=ps[k];let v;
+      if(el.type==="checkbox")v=el.checked;
+      else if(el.type==="range"){v=+el.value;$("#pv-"+k).textContent=v;const n=box.querySelector(`[data-n="${k}"]`);if(n)n.value=v}
+      else{v=el.value;if(typeof d.options?.[0]?.[0]==="number")v=+v}
+      State.params[k]=v;applyDebounced();
+    }));
+    box.querySelectorAll("[data-n]").forEach(el=>el.addEventListener("input",()=>{
+      const k=el.dataset.n,v=+el.value;State.params[k]=v;const r=box.querySelector(`[data-p="${k}"]`);if(r)r.value=v;$("#pv-"+k).textContent=v;applyDebounced();
+    }));
+  }
+  function renderNote(){
+    const t=CONFIG.algorithms[State.alg].teach;
+    $("#note").innerHTML=`<h3>${t[0]}</h3><p>${t[1]}</p><ul>${t[2].map(x=>`<li>${x}</li>`).join("")}</ul>`;
+  }
+  function bind(){
+    $("#algSelect").onchange=e=>{State.alg=e.target.value;State.params=defParams(State.alg);renderParams();renderNote();applyDebounced()};
+    $("#btnApply").onclick=apply;
+    $("#btnAdd").onclick=Pipeline.add;
+    $("#btnRun").onclick=()=>WorkerModule.runPipeline();
+    $("#btnClear").onclick=Pipeline.clear;
+    $("#btnSample").onclick=FileModule.sample;
+    $("#btnReset").onclick=reset;
+    $("#btnExport").onclick=Canvas.exportResult;
+    $("#btnResultAsOriginal").onclick=Canvas.resultAsOriginal;
+  }
+  function apply(){
+    if(!State.image.original)return toast("请先加载图片。");
+    WorkerModule.runSingle(State.alg,State.params);
+    metrics({alg:CONFIG.algorithms[State.alg].label,mode:"单步预览"});
+  }
+  function meta(){
+    $("#mName").textContent=State.image.fileName||"-";
+    $("#mSize").textContent=bytes(State.image.fileSize);
+    $("#mDim").textContent=State.image.width?`${State.image.width} × ${State.image.height}`:"-";
+    $("#mPix").textContent=State.image.width?(State.image.width*State.image.height).toLocaleString()+" px":"-";
+  }
+  function metrics(o={}){
+    $("#iAlg").textContent=o.alg||CONFIG.algorithms[State.alg]?.label||"-";
+    $("#iTime").textContent=o.time||State.image.lastTime? (o.time||State.image.lastTime.toFixed(1)+" ms"):"-";
+    $("#iSteps").textContent=State.pipeline.length;
+    $("#iMode").textContent=o.mode||"单步预览";
+  }
+  function status(s){$("#status").textContent=s}
+  function loading(v){$("#procWrap").classList.toggle("loading",v)}
+  function reset(){
+    State.alg=CONFIG.processing.defaultAlgorithm;State.params=defParams(State.alg);State.pipeline=[];
+    $("#algSelect").value=State.alg;renderParams();renderNote();Pipeline.render();
+    if(State.image.original){State.image.processed=clone(State.image.original);Canvas.renderProcessed(State.image.processed);Hist.render()}
+    State.image.lastTime=0;metrics({time:"-"});status("已重置参数与流程。");toast("已重置。");
+  }
+  return {init,apply,applyDebounced:()=>applyDebounced&&applyDebounced(),meta,metrics,status,loading};
+})();
+
+/* =========================================================
+   12. App 入口
+   ========================================================= */
+const App=(()=>{
+  function init(){
+    if(!$("#originalCanvas").getContext){alert("当前浏览器不支持 Canvas，请使用 Chrome、Edge、Firefox 或 Safari 新版本。");return}
+    WorkerModule.create();
+    UI.init();
+    FileModule.bind();
+    Hist.bind();
+    Compare.bind();
+    Magnifier.bind();
+    FileModule.sample();
+    console.info(CONFIG.app.name+" V"+CONFIG.app.version+" initialized.");
+  }
+  return {init};
+})();
+document.addEventListener("DOMContentLoaded",App.init);
+</script>
+</body>
+</html>
